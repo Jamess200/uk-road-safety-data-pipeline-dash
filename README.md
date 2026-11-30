@@ -1,30 +1,40 @@
-# UK Road Safety Data Pipeline & Dashboard (WIP)
+# UK Road Safety Data Pipeline
 
 End-to-end data pipeline for the UK Department for Transport (DfT) **Road Safety data (last 5 years)**.
 
-The goal is to:
+What it does today:
 
-- Ingest **Collisions**, **Vehicles**, and **Casualties** tables from the official DfT release  
-- Run **automated profiling and data quality checks** on the raw CSVs  
-- Produce **clean, analysis-ready Parquet tables** for notebooks and dashboards  
-- Eventually ship an interactive dashboard (e.g. Streamlit) for exploring road safety patterns
+- Ingests the **Collisions**, **Vehicles**, and **Casualties** tables from the official DfT release  
+- Runs **automated profiling and data quality checks** on the raw CSVs  
+- Produces **clean, analysis-ready Parquet tables** for notebooks and dashboards  
+
+## Status
+
+| Stage | State |
+|---|---|
+| Raw-data profiling and integrity report | Done (`scripts/premerge_inspect.py`) |
+| Light clean, merge and Parquet output | Done (`scripts/load_merge.py`) |
+| Validation of the processed tables | Planned |
+| EDA and modelling notebooks | Planned |
+| Interactive dashboard | Planned (`app/dashboard.py` is a placeholder) |
 
 ---
 
 ## Why this project exists
 
-This repo is designed to look like something you’d use in a real job:
+This project covers the groundwork of a data project, on real data:
 
 - **Real government data** – large CSVs, multiple related tables, coded fields  
 - **Reproducible pipeline** – scripts you can run from a fresh clone to get from raw → processed  
 - **Data quality first** – pre-merge inspection and contract checks before any modelling or dashboarding  
-- **Employer-friendly** – clear structure, clear scripts, and room for notebooks + an app
 
 ---
 
 ## Data used
 
-You’ll need the official DfT road safety dataset for the last 5 years, with at least:
+You’ll need the official DfT road safety dataset for the last 5 years, from the
+[Road Safety Data page on GOV.UK](https://www.gov.uk/government/statistics/road-safety-data)
+(Open Government Licence), with at least:
 
 - `Collisions.csv` – one row per collision  
 - `Vehicles.csv` – one row per vehicle  
@@ -64,9 +74,11 @@ uk-road-safety-data-pipeline-dash/
 ├─ scripts/
 │  ├─ premerge_inspect.py   # raw-data profiling & integrity report
 │  └─ load_merge.py         # light clean + merge → processed Parquet tables
-├─ notebooks/               # (planned) EDA & modelling
-├─ app/                     # (planned) dashboard
-├─ artifacts/               # (planned) exported figures/reports
+├─ notebooks/
+│  └─ 01_premerge_inspection.ipynb   # the profiling script, run as a notebook
+├─ app/
+│  └─ dashboard.py          # placeholder for the planned dashboard
+├─ requirements.txt
 └─ README.md
 ```
 
@@ -83,14 +95,10 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 pip install --upgrade pip
-pip install -r requirements.txt   # once added
+pip install -r requirements.txt
 ```
 
-Minimum packages for now:
-
-```bash
-pip install pandas numpy pyarrow
-```
+The two pipeline scripts only need `pandas`, `numpy` and `pyarrow`.
 
 ---
 
@@ -169,7 +177,7 @@ python scripts/load_merge.py
 
 # 4. (Planned) Notebooks or dashboard
 # jupyter lab
-# streamlit run app/streamlit_app.py
+# streamlit run app/dashboard.py
 ```
 
 ---
