@@ -1,36 +1,119 @@
-# UK Road Safety Data Pipeline & Dashboard (WIP)
+# UK Road Safety Data Pipeline
 
-End-to-end data pipeline for the UK Department for Transport (DfT) **Road Safety data (last 5 years)**.
+An end-to-end project on the UK Department for Transport (DfT) **road safety data for 2020 to 2024**:
+503,475 collisions, 920,692 vehicles and 640,522 casualties.
 
-The goal is to:
+It takes the raw government CSVs through profiling, cleaning, validation, analysis and a
+severity model, and ends in an interactive dashboard.
 
-- Ingest **Collisions**, **Vehicles**, and **Casualties** tables from the official DfT release  
-- Run **automated profiling and data quality checks** on the raw CSVs  
-- Produce **clean, analysis-ready Parquet tables** for notebooks and dashboards  
-- Eventually ship an interactive dashboard (e.g. Streamlit) for exploring road safety patterns
-
----
-
-## Why this project exists
-
-This repo is designed to look like something you’d use in a real job:
-
-- **Real government data** – large CSVs, multiple related tables, coded fields  
-- **Reproducible pipeline** – scripts you can run from a fresh clone to get from raw → processed  
-- **Data quality first** – pre-merge inspection and contract checks before any modelling or dashboarding  
-- **Employer-friendly** – clear structure, clear scripts, and room for notebooks + an app
+![Dashboard](reports/figures/dashboard.png)
 
 ---
 
-## Data used
+## What it does
 
-You’ll need the official DfT road safety dataset for the last 5 years, with at least:
+| Stage | Script | Output |
+|---|---|---|
+| 1. Profile the raw files | `scripts/premerge_inspect.py` | Integrity report in `data/processed/_profile/` |
+| 2. Clean and merge | `scripts/load_merge.py` | Three analysis-ready Parquet tables in `data/processed/` |
+| 3. Validate | `scripts/validate_processed.py` | [`reports/validation_report.md`](reports/validation_report.md) |
+| 4. Explore | `scripts/eda.py` | [`reports/eda_summary.md`](reports/eda_summary.md) and charts |
+| 5. Model | `scripts/model_severity.py` | [`reports/model_report.md`](reports/model_report.md) and charts |
+| 6. Dashboard | `app/dashboard.py` | Streamlit app with filters |
 
-- `Collisions.csv` – one row per collision  
-- `Vehicles.csv` – one row per vehicle  
-- `Casualties.csv` – one row per casualty  
+Every number and chart in this README is produced by those scripts from the real data.
 
-Place them under:
+---
+
+## Findings
+
+Across the five years, **23.3% of reported collisions were fatal or serious**.
+
+**Collisions per year.** Totals rose after 2020 and have eased since 2022.
+
+![Collisions per year by severity](reports/figures/collisions_per_year_by_severity.png)
+
+**Speed limit.** The fatal-or-serious share climbs from 18% on 20 mph roads to 34% on 60 mph roads,
+88% of which are rural single carriageways. On 70 mph roads it is 24%.
+
+![Fatal or serious share by speed limit](reports/figures/ksi_share_by_speed_limit.png)
+
+**Road users.** A third of motorcyclist casualties (33%) and 30% of pedestrian casualties are killed
+or seriously injured, against 14% of car occupants.
+
+![Killed or seriously injured share by road user](reports/figures/ksi_share_by_road_user.png)
+
+**Time of week.** Collisions peak on weekdays around 08:00 and from 15:00 to 18:00. The single
+busiest hour is Friday at 15:00.
+
+![Collisions by hour and day](reports/figures/collisions_by_hour_and_day.png)
+
+Other results, including light conditions and urban against rural roads, are in
+[`reports/eda_summary.md`](reports/eda_summary.md).
+
+---
+
+## Severity model
+
+**Question:** given the circumstances of a collision, how likely is it to be fatal or serious?
+
+- **Features:** road and environment (speed limit, road type, junction, light, weather, surface, area),
+  timing, police force, and who was involved (pedestrian, motorcycle, pedal cycle, goods vehicle, bus).
+  Nothing derived from the injury outcome is used.
+- **Test:** out-of-time. The models train on 2020 to 2023 and are scored on 2024, which they never see.
+- **Imbalance:** handled with class weights, with no resampling.
+
+| Model | ROC-AUC | Average precision | KSI rate in the riskiest 10% |
+|---|---|---|---|
+| Base rate (no model) | 0.500 | 0.248 | 24.8% |
+| Logistic regression | 0.674 | 0.405 | 49.3% |
+| Gradient-boosted trees | 0.694 | 0.433 | 53.0% |
+
+The scores are modest. Much of what decides severity, such as impact speed, is not in the data.
+The model is still useful for ranking. Among the 10% of 2024
+collisions it rated riskiest, 53% were fatal or serious, about twice the base rate.
+
+![ROC and precision-recall curves](reports/figures/model_roc_pr.png)
+
+The features it relies on most are, in order: whether a motorcycle was involved, the police force,
+whether a pedestrian or pedal cycle was involved, the number of vehicles and the speed limit.
+
+![Feature importance](reports/figures/model_feature_importance.png)
+
+---
+
+## Data quality
+
+`scripts/validate_processed.py` runs 19 checks on the processed tables and exits with an error if any
+fail: unique keys, every vehicle and casualty linked to a collision, vehicle and casualty counts that
+match their collision, collision severity equal to its most severe casualty, legal speed limits,
+coordinates inside the UK, valid dates, and no missing-value codes left behind. All 19 pass.
+
+**A bug the checks caught.** An earlier version of the cleaning step treated 97, 98, 99, 997, 998 and
+999 as "missing" in every integer column. In this dataset only -1 means missing. The wider rule
+blanked real values: police force 99 (every collision in Scotland, 20,262 of them), engine sizes of 998 and
+999 cc (50,574 vehicles), real ages and road numbers, and a few reference numbers used as join keys.
+The rule now converts only -1, and never touches key columns.
+
+---
+
+## Limitations
+
+- **Recorded severity is not fully consistent.** 262,156 of the 503,475 collisions were recorded
+  with injury-based reporting systems, which classify severity differently from the older method.
+  The DfT publishes adjusted severity figures for this reason. This project uses the recorded severity,
+  so part of the importance of "police force" in the model reflects how severity is recorded.
+- **Shares, not risk.** There is no traffic-volume data here, so the charts show what share of
+  collisions were severe. They do not show the risk per mile travelled.
+- **Reported collisions only.** The data covers personal-injury collisions reported to the police.
+
+---
+
+## Data
+
+The data is the DfT's open road safety dataset, from the
+[Road Safety Data page on GOV.UK](https://www.gov.uk/government/statistics/road-safety-data)
+(Open Government Licence). Download the three "last 5 years" files and place them here:
 
 ```
 data/raw/dft_road_safety_last_5_years/
@@ -39,42 +122,11 @@ data/raw/dft_road_safety_last_5_years/
     Casualties.csv
 ```
 
-> **Note:** The data itself is not committed to the repo (gitignored).
+The data is not committed to the repository. Set `UK_RS_DATA_DIR` to use a different folder.
 
 ---
 
-## Project structure
-
-```
-uk-road-safety-data-pipeline-dash/
-├─ data/
-│  ├─ raw/
-│  │  └─ dft_road_safety_last_5_years/
-│  │       Collisions.csv
-│  │       Vehicles.csv
-│  │       Casualties.csv
-│  └─ processed/
-│     ├─ _profile/
-│     │    premerge_profile.md
-│     │    premerge_profile.json
-│     │    columns_profile.csv
-│     ├─ collisions_clean.parquet
-│     ├─ vehicles_enriched.parquet
-│     └─ casualties_enriched.parquet
-├─ scripts/
-│  ├─ premerge_inspect.py   # raw-data profiling & integrity report
-│  └─ load_merge.py         # light clean + merge → processed Parquet tables
-├─ notebooks/               # (planned) EDA & modelling
-├─ app/                     # (planned) dashboard
-├─ artifacts/               # (planned) exported figures/reports
-└─ README.md
-```
-
----
-
-## Setup
-
-Create and activate a virtual environment:
+## Running it
 
 ```bash
 python -m venv .venv
@@ -82,104 +134,44 @@ python -m venv .venv
 # Windows
 .\.venv\Scripts\Activate.ps1
 
-pip install --upgrade pip
-pip install -r requirements.txt   # once added
+pip install -r requirements.txt
+
+python scripts/premerge_inspect.py     # 1. profile the raw CSVs
+python scripts/load_merge.py           # 2. clean and merge to Parquet
+python scripts/validate_processed.py   # 3. validate the processed tables
+python scripts/eda.py                  # 4. charts and summary
+python scripts/model_severity.py       # 5. severity model
+streamlit run app/dashboard.py         # 6. dashboard
 ```
 
-Minimum packages for now:
-
-```bash
-pip install pandas numpy pyarrow
-```
+`premerge_inspect.py` accepts `--nrows 300000` for a quick pass on a sample.
 
 ---
 
-## Pipeline scripts
-
-### 1. Pre-merge inspection
-
-**Script:** `scripts/premerge_inspect.py`
-
-Checks:
-
-- PK uniqueness on `collision_index`  
-- FK coverage (vehicles/casualties → collisions)  
-- Duplicate key combinations  
-- Range validation (lat/long, ages, engine capacity, year)  
-- Allowed speed limits  
-- Categorical distribution previews  
-- Years present  
-
-Outputs:
-
-- `data/processed/_profile/premerge_profile.md`  
-- `data/processed/_profile/premerge_profile.json`  
-- `data/processed/_profile/columns_profile.csv`
-
-Run:
-
-```bash
-python scripts/premerge_inspect.py
-# Or faster:
-python scripts/premerge_inspect.py --nrows 300000 --emit-samples
-```
-
----
-
-### 2. Load, light-clean & merge to Parquet
-
-**Script:** `scripts/load_merge.py`
-
-Does:
-
-- Loads all three tables  
-- Converts sentinel codes → proper `NA`  
-- Normalises speed limits  
-- Light geo sanity check  
-- Enriches vehicles & casualties with collision context  
-- Ensures clean key relationships  
-- Saves Parquet tables:
+## Project structure
 
 ```
-data/processed/
-    collisions_clean.parquet
-    vehicles_enriched.parquet
-    casualties_enriched.parquet
+uk-road-safety-data-pipeline-dash/
+├─ app/
+│  └─ dashboard.py              # Streamlit dashboard
+├─ scripts/
+│  ├─ common.py                 # paths, STATS19 code labels, loaders
+│  ├─ premerge_inspect.py       # raw-data profiling and integrity report
+│  ├─ load_merge.py             # clean and merge to Parquet
+│  ├─ validate_processed.py     # checks on the processed tables
+│  ├─ eda.py                    # charts and summary
+│  └─ model_severity.py         # severity model
+├─ notebooks/
+│  └─ 01_premerge_inspection.ipynb   # the profiling script, run as a notebook
+├─ reports/
+│  ├─ validation_report.md
+│  ├─ eda_summary.md
+│  ├─ model_report.md
+│  └─ figures/
+├─ data/                        # not committed
+├─ requirements.txt
+└─ README.md
 ```
-
-Run:
-
-```bash
-python scripts/load_merge.py
-```
-
----
-
-## Typical workflow
-
-```bash
-# 1. Inspect raw data
-python scripts/premerge_inspect.py
-
-# 2. Build cleaned/enriched Parquet tables
-python scripts/load_merge.py
-
-# 3. (Planned) Validation script
-# python scripts/validate_processed.py
-
-# 4. (Planned) Notebooks or dashboard
-# jupyter lab
-# streamlit run app/streamlit_app.py
-```
-
----
-
-## Roadmap
-
-1. Contract-based validation on processed tables  
-2. Human-readable dimension tables  
-3. EDA + modelling notebooks  
-4. Streamlit dashboard with filters, charts, hotspots, time trends  
 
 ---
 
