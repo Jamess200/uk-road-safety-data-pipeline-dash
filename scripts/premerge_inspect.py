@@ -48,7 +48,12 @@ from pandas.api.types import CategoricalDtype
 # --------------------------- Configuration ---------------------------
 
 # Common "unknown/not applicable" sentinel codes in DfT data that we treat as missing
-SENTINELS = {-1, 97, 98, 99, 997, 998, 999}
+# DfT uses -1 for "data missing or out of range". Only -1 is treated as missing.
+# Codes such as 97, 98, 99, 997, 998 and 999 are real values in several columns
+# (police force 99 is Police Scotland, 998 and 999 are common engine sizes, 97-99 are
+# real ages and road numbers), so they are left alone. Where 99 means "unknown" in a
+# coded column it stays as its own category.
+SENTINELS = {-1}
 
 # Output folder (relative to repo root)
 OUTDIR_REL = Path("data/processed/_profile")
@@ -141,10 +146,13 @@ def read_csv_any(path: Path, nrows: int | None = None) -> pd.DataFrame:
 
 def coerce_sentinels_to_na(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Replace common sentinel codes (e.g., -1, 99) with proper NA values on integer/categorical columns.
-    This prevents silent bugs where "unknown" is treated as a real category or value.
+    Replace the DfT missing-value code (-1) with proper NA values on integer/categorical columns.
+    Key columns are left alone so that joins and duplicate checks see the original values.
     """
+    key_cols = {"collision_index", "vehicle_reference", "casualty_reference"}
     for c in df.columns:
+        if c in key_cols:
+            continue
         if pd.api.types.is_integer_dtype(df[c]) or isinstance(df[c].dtype, CategoricalDtype):
             df[c] = df[c].replace(list(SENTINELS), pd.NA)
     return df

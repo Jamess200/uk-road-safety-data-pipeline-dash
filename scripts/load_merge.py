@@ -35,7 +35,12 @@ PROCESSED_REL = Path("data/processed")
 UK_LAT_BOUNDS = (49.8, 60.9)
 UK_LON_BOUNDS = (-8.7, 1.8)
 ALLOWED_SPEEDS = {5, 10, 15, 20, 30, 40, 50, 60, 70, 80}
-SENTINELS = {-1, 97, 98, 99, 997, 998, 999}
+# DfT uses -1 for "data missing or out of range". Only -1 is treated as missing.
+# Codes such as 97, 98, 99, 997, 998 and 999 are real values in several columns
+# (police force 99 is Police Scotland, 998 and 999 are common engine sizes, 97-99 are
+# real ages and road numbers), so they are left alone. Where 99 means "unknown" in a
+# coded column it stays as its own category.
+SENTINELS = {-1}
 
 # Keys and expected files
 COLLISION_KEY = "collision_index"
@@ -102,10 +107,13 @@ def read_csv_any(path: Path) -> pd.DataFrame:
         return pd.read_csv(path)
 
 def coerce_sentinels_to_na(df: pd.DataFrame) -> pd.DataFrame:
-    """Turn DfT sentinel codes into proper NA for integer-like columns."""
+    """Turn the DfT missing-value code into proper NA for integer-like columns (never the keys)."""
+    key_cols = {COLLISION_KEY, "vehicle_reference", "casualty_reference"}
     for c in df.columns:
+        if c in key_cols:
+            continue
         if pd.api.types.is_integer_dtype(df[c]):
-            df[c] = df[c].replace(list(SENTINELS), pd.NA)
+            df[c] = df[c].astype("Int64").replace(list(SENTINELS), pd.NA)
     return df
 
 def within_uk_mask(lat: pd.Series, lon: pd.Series) -> pd.Series:

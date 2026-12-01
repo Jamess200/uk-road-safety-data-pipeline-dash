@@ -1,10 +1,7 @@
 pandas
 numpy
-matplotlib
-seaborn
-scikit-learn
-streamlit
-requests
-beautifulsoup4
 pyarrow
-openpyxl
+matplotlib
+scikit-learn
+plotly
+streamlit>=1.40
